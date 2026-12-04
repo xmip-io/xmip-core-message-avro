@@ -3,7 +3,7 @@ name = "xmip-core-message-avro"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-message-avro"
+repository = "https://github.com/xmip-io/xmip-core-message-avro"
 description = "Avro shape: an object container file as its schema and its numbered blocks, the schema's record name as the announced type. A xmip-core-message technology."
 publish.workspace = true
 
