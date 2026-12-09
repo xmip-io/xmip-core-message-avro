@@ -6,29 +6,31 @@
 
 use message::Stop;
 use message::scan;
+use std::borrow::Cow;
 use std::ops::Range;
 
 /// The four bytes every object container file opens with.
 pub const MAGIC: &[u8] = b"Obj\x01";
 
 /// The header of a container file: its metadata, in the order written, and
-/// its sync marker.
+/// its sync marker. It borrows the file's bytes: a key is copied only where
+/// it is not UTF-8, and a value never.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Header {
-    pub metadata: Vec<(String, Vec<u8>)>,
+pub struct Header<'a> {
+    pub metadata: Vec<(Cow<'a, str>, &'a [u8])>,
     pub sync: [u8; 16],
     /// The byte at which the first block begins.
     pub end: usize,
 }
 
-impl Header {
+impl<'a> Header<'a> {
     /// The metadata value under `key`, when the header carries it.
     #[must_use]
-    pub fn metadata(&self, key: &str) -> Option<&[u8]> {
+    pub fn metadata(&self, key: &str) -> Option<&'a [u8]> {
         self.metadata
             .iter()
             .find(|(name, _)| name == key)
-            .map(|(_, value)| value.as_slice())
+            .map(|(_, value)| *value)
     }
 }
 
@@ -47,7 +49,7 @@ pub struct Block {
 ///
 /// # Errors
 /// The bytes end inside the number, or it runs past ten bytes.
-pub fn long(bytes: &[u8], at: usize) -> Result<(i64, usize), Stop> {
+pub(crate) fn long(bytes: &[u8], at: usize) -> Result<(i64, usize), Stop> {
     let (value, next) = scan::varint(bytes, at)?;
     Ok((codec::varint::unzigzag(value), next))
 }
@@ -55,7 +57,9 @@ pub fn long(bytes: &[u8], at: usize) -> Result<(i64, usize), Stop> {
 /// A length-prefixed byte sequence at `at`: its range and the byte after it.
 fn sized(bytes: &[u8], at: usize) -> Result<(Range<usize>, usize), Stop> {
     let (length, start) = long(bytes, at)?;
-    let length = usize::try_from(length).map_err(|_| ("a negative length", at))?;
+    let Ok(length) = usize::try_from(length) else {
+        return Err(("a negative length", at));
+    };
     let end = start
         .checked_add(length)
         .filter(|end| *end <= bytes.len())
@@ -67,7 +71,7 @@ fn sized(bytes: &[u8], at: usize) -> Result<(Range<usize>, usize), Stop> {
 ///
 /// # Errors
 /// The magic is not Avro's, or the file ends inside the header.
-pub fn header(bytes: &[u8]) -> Result<Header, Stop> {
+pub(crate) fn header(bytes: &[u8]) -> Result<Header<'_>, Stop> {
     if !bytes.starts_with(MAGIC) {
         return Err(("not an Avro object container file", 0));
     }
@@ -86,16 +90,13 @@ pub fn header(bytes: &[u8]) -> Result<Header, Stop> {
         for _ in 0..count.unsigned_abs() {
             let (key, next) = sized(bytes, at)?;
             let (value, next) = sized(bytes, next)?;
-            metadata.push((
-                String::from_utf8_lossy(&bytes[key]).into_owned(),
-                bytes[value].to_vec(),
-            ));
+            metadata.push((String::from_utf8_lossy(&bytes[key]), &bytes[value]));
             at = next;
         }
     }
     let sync = bytes
         .get(at..at + 16)
-        .and_then(|marker| <[u8; 16]>::try_from(marker).ok())
+        .and_then(|marker| marker.as_array().copied())
         .ok_or(("the file ends inside the sync marker", bytes.len()))?;
     Ok(Header {
         metadata,
@@ -108,7 +109,7 @@ pub fn header(bytes: &[u8]) -> Result<Header, Stop> {
 ///
 /// # Errors
 /// The file ends inside a block, or a block is not followed by the marker.
-pub fn blocks(bytes: &[u8], header: &Header) -> Result<Vec<Block>, Stop> {
+pub(crate) fn blocks(bytes: &[u8], header: &Header<'_>) -> Result<Vec<Block>, Stop> {
     let mut at = header.end;
     let mut blocks = Vec::new();
     while at < bytes.len() {

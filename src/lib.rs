@@ -21,6 +21,7 @@ mod schema;
 pub use container::{Block, Header, MAGIC};
 
 use message::{Part, Shape, ShapeError, Shaped};
+use std::borrow::Cow;
 use stream::Stream;
 
 /// The Avro shape.
@@ -28,12 +29,13 @@ use stream::Stream;
 pub struct Avro;
 
 /// The media type of a block's bytes, with the codec when there is one.
-fn block_media_type(header: &Header) -> String {
+fn block_media_type(header: &Header<'_>) -> Cow<'static, str> {
     match header.metadata("avro.codec") {
-        Some(codec) if codec != b"null" && !codec.is_empty() => {
-            format!("avro/binary; codec={}", String::from_utf8_lossy(codec))
-        }
-        _ => "avro/binary".to_string(),
+        Some(codec) if codec != b"null" && !codec.is_empty() => Cow::Owned(format!(
+            "avro/binary; codec={}",
+            String::from_utf8_lossy(codec)
+        )),
+        _ => Cow::Borrowed("avro/binary"),
     }
 }
 
@@ -70,7 +72,7 @@ impl Shape for Avro {
                 Part::new(
                     Some(block.number.to_string()),
                     &bytes[block.range],
-                    Some(media.clone()),
+                    Some(media.clone().into_owned()),
                 )
             })
             .collect();
@@ -209,10 +211,7 @@ mod tests {
         assert_eq!(by_media.map(Shape::technology), Some("avro"));
         let by_look = message::choose(&shapes, &stream(b"Obj\x01", None)).expect("held");
         assert_eq!(by_look.map(Shape::technology), Some("avro"));
-        assert!(
-            message::choose(&shapes, &stream(b"plain", None))
-                .expect("held")
-                .is_none()
-        );
+        let nothing = message::choose(&shapes, &stream(b"plain", None)).expect("held");
+        assert_eq!(nothing.map(Shape::technology), None);
     }
 }
