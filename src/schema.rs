@@ -15,7 +15,7 @@ use message::scan::string;
 /// The full name the schema announces: `namespace.name` when the top-level
 /// type has a namespace and its name is not already dotted, else the name.
 #[must_use]
-pub fn full_name(schema: &[u8]) -> Option<String> {
+pub(crate) fn full_name(schema: &[u8]) -> Option<String> {
     let mut scan = Cursor::new(schema);
     scan.skip_whitespace();
     if scan.peek() != Some(b'{') {
@@ -55,8 +55,10 @@ pub fn full_name(schema: &[u8]) -> Option<String> {
     }
     let name = name?;
     match namespace {
-        Some(namespace) if !name.contains('.') && !namespace.is_empty() => {
-            Some(format!("{namespace}.{name}"))
+        Some(mut full) if !name.contains('.') && !full.is_empty() => {
+            full.push('.');
+            full.push_str(&name);
+            Some(full)
         }
         _ => Some(name),
     }
