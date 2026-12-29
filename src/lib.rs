@@ -47,7 +47,7 @@ impl Shape for Avro {
     fn media_types(&self) -> &'static [&'static str] {
         &[
             "avro/binary",
-            "application/avro",
+            codec::mime::AVRO,
             "application/vnd.apache.avro+binary",
         ]
     }
@@ -91,7 +91,11 @@ mod tests {
     const SYNC: [u8; 16] = *b"0123456789abcdef";
 
     fn stream(bytes: &[u8], media: Option<&str>) -> Stream {
-        Stream::new(StreamId::new(1), bytes.to_vec(), media.map(str::to_string))
+        Stream::new(
+            StreamId::new(1),
+            bytes.to_vec(),
+            media.map(xcore::Word::given),
+        )
     }
 
     /// A long as Avro writes it: zig-zag, then base-128 little-endian.
