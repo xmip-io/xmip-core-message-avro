@@ -22,7 +22,7 @@ pub use container::{Block, Header, MAGIC};
 
 use message::{Part, Shape, ShapeError, Shaped};
 use std::borrow::Cow;
-use stream::Stream;
+use stream::XmipStream;
 
 /// The Avro shape.
 #[derive(Clone, Copy, Debug, Default)]
@@ -56,7 +56,7 @@ impl Shape for Avro {
         bytes.starts_with(MAGIC)
     }
 
-    fn shape(&self, stream: &Stream) -> Result<Shaped, ShapeError> {
+    fn shape(&self, stream: &XmipStream) -> Result<Shaped, ShapeError> {
         let bytes = message::loaded(self.technology(), stream)?;
         let refused = |stop| ShapeError::refused("avro", stop);
         let header = container::header(bytes).map_err(refused)?;
@@ -86,13 +86,13 @@ impl Shape for Avro {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xcore::StreamId;
+    use xcore::XmipStreamId;
 
     const SYNC: [u8; 16] = *b"0123456789abcdef";
 
-    fn stream(bytes: &[u8], media: Option<&str>) -> Stream {
-        Stream::new(
-            StreamId::new(1),
+    fn stream(bytes: &[u8], media: Option<&str>) -> XmipStream {
+        XmipStream::new(
+            XmipStreamId::new(1),
             bytes.to_vec(),
             media.map(xcore::Word::given),
         )
